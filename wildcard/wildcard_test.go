@@ -297,11 +297,12 @@ func FuzzMatch(f *testing.F) {
 		}
 
 		// The oracle is exponential in the worst case, keep it small.
-		if len(pattern) <= 10 && len(s) <= 10 {
-			if want := refMatch(pattern, s); got != want {
-				t.Errorf("Match(%q, %q) = %v, reference says %v",
-					pattern, s, got, want)
-			}
+		if len(pattern) > 10 || len(s) > 10 {
+			return
+		}
+		if want := refMatch(pattern, s); got != want {
+			t.Errorf("Match(%q, %q) = %v, reference says %v",
+				pattern, s, got, want)
 		}
 	})
 }

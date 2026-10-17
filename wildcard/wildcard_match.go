@@ -62,11 +62,12 @@ func matchGreedy[T ~string | ~[]byte](pattern, s T) bool {
 				sIdx++
 				continue
 			default:
-				if pattern[pIdx] == s[sIdx] {
-					pIdx++
-					sIdx++
-					continue
+				if pattern[pIdx] != s[sIdx] {
+					break
 				}
+				pIdx++
+				sIdx++
+				continue
 			}
 		}
 
@@ -155,11 +156,12 @@ func matchRunesGreedy(pattern, s []rune) bool {
 				sIdx++
 				continue
 			default:
-				if pattern[pIdx] == s[sIdx] {
-					pIdx++
-					sIdx++
-					continue
+				if pattern[pIdx] != s[sIdx] {
+					break
 				}
+				pIdx++
+				sIdx++
+				continue
 			}
 		}
 
