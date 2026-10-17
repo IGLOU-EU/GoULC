@@ -63,8 +63,8 @@ const (
 
 	// Hash algorithms registered by RFC7616 section 6.1
 
-	DigestMD5       DigestAlgo = "MD5"
-	DigestSHA256    DigestAlgo = "SHA-256"
+	DigestMD5       DigestAlgo = "MD5"     //nolint:usestdlibvars // wire token
+	DigestSHA256    DigestAlgo = "SHA-256" //nolint:usestdlibvars // wire token
 	DigestSHA512256 DigestAlgo = "SHA-512-256"
 
 	// Session variants of the registered algorithms
