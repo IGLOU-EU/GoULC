@@ -2,10 +2,13 @@ package oauth2_test
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"reflect"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -150,6 +153,13 @@ func TestNewClientCredentials(t *testing.T) {
 	}
 }
 
+func TestClientCredentials_Name(t *testing.T) {
+	var cc oauth2.ClientCredentials
+	if got := cc.Name(); got != oauth2.ClientCredentialsName {
+		t.Errorf("Name() = %q, want %q", got, oauth2.ClientCredentialsName)
+	}
+}
+
 func TestClientCredentials_Update(t *testing.T) {
 	tests := []struct {
 		name           string
@@ -184,6 +194,19 @@ func TestClientCredentials_Update(t *testing.T) {
 			mockResponse:   `{"token_type": "Bearer", "expires_in": 3600}`,
 			mockStatusCode: http.StatusOK,
 			wantErr:        oauth2.ErrNoToken,
+		},
+		{
+			// A quoted lifetime breaks RFC 6749 §5.1 (numerical values are
+			// JSON numbers) and must fail the refresh instead of being
+			// silently accepted
+			name: "expires_in as a JSON string is rejected",
+			mockResponse: `{
+				"access_token": "new-token",
+				"token_type": "Bearer",
+				"expires_in": "3600"
+			}`,
+			mockStatusCode: http.StatusOK,
+			wantErr:        client.ErrRequestFailed,
 		},
 	}
 
@@ -390,5 +413,134 @@ func TestClientCredentials_Clone(t *testing.T) {
 	// Verify the clone has the same type
 	if _, ok := clone.(*oauth2.ClientCredentials); !ok {
 		t.Error("Clone() returned wrong type")
+	}
+}
+
+// tokenRequest is what the token endpoint received, captured so a test
+// can check which client authentication method the request carried.
+type tokenRequest struct {
+	authorization string
+	query         string
+	form          url.Values
+}
+
+// TestClientCredentials_ClientAuth proves a token request carries exactly
+// one client authentication method (RFC 6749 §2.3): HTTP Basic with
+// form-encoded credentials by default, or the body parameters alone when
+// ClientInBody is chosen (RFC 6749 §2.3.1).
+func TestClientCredentials_ClientAuth(t *testing.T) {
+	// The sample value of RFC 6749 Appendix B, whose encoded form the
+	// RFC spells out byte by byte
+	const (
+		rawCredential     = " %&+£€"
+		encodedCredential = "+%25%26%2B%C2%A3%E2%82%AC"
+	)
+
+	basic := func(id, secret string) string {
+		return "Basic " + base64.StdEncoding.EncodeToString(
+			[]byte(id+":"+secret))
+	}
+	grant := url.Values{
+		"grant_type": {"client_credentials"},
+		"scope":      {"read write"},
+	}
+
+	tests := []struct {
+		name              string
+		clientAuth        oauth2.ClientCredentialsType
+		clientID          string
+		clientSecret      string
+		wantAuthorization string
+		wantForm          url.Values
+	}{
+		{
+			name:              "header auth sends Basic and no body credential",
+			clientAuth:        oauth2.ClientInHeader,
+			clientID:          "test-client",
+			clientSecret:      "test-secret",
+			wantAuthorization: basic("test-client", "test-secret"),
+			wantForm:          grant,
+		},
+		{
+			name:              "header auth form-encodes the credentials",
+			clientAuth:        oauth2.ClientInHeader,
+			clientID:          rawCredential,
+			clientSecret:      rawCredential,
+			wantAuthorization: basic(encodedCredential, encodedCredential),
+			wantForm:          grant,
+		},
+		{
+			name:         "body auth sends the parameters and no Basic header",
+			clientAuth:   oauth2.ClientInBody,
+			clientID:     "test-client",
+			clientSecret: "test-secret",
+			wantForm: url.Values{
+				"grant_type":    {"client_credentials"},
+				"scope":         {"read write"},
+				"client_id":     {"test-client"},
+				"client_secret": {"test-secret"},
+			},
+		},
+		{
+			name:              "unknown auth type falls back to Basic",
+			clientAuth:        oauth2.ClientCredentialsType(42),
+			clientID:          "test-client",
+			clientSecret:      "test-secret",
+			wantAuthorization: basic("test-client", "test-secret"),
+			wantForm:          grant,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got atomic.Pointer[tokenRequest]
+			server := httptest.NewTLSServer(http.HandlerFunc(
+				func(w http.ResponseWriter, r *http.Request) {
+					if err := r.ParseForm(); err != nil {
+						t.Errorf("ParseForm() unexpected error: %v", err)
+					}
+					got.Store(&tokenRequest{
+						authorization: r.Header.Get("Authorization"),
+						query:         r.URL.RawQuery,
+						form:          r.PostForm,
+					})
+
+					w.WriteHeader(http.StatusOK)
+					_, _ = w.Write([]byte(`{
+						"access_token": "new-token",
+						"token_type": "Bearer",
+						"expires_in": 3600
+					}`))
+				}))
+			t.Cleanup(server.Close)
+
+			// The token client is built on the first refresh, so the
+			// credentials and method can still be swapped here
+			cc := newTestCredentials(t, server)
+			cc.ClientAuth = tt.clientAuth
+			cc.Config.ClientID = tt.clientID
+			cc.Config.ClientSecret = hided.NewString(tt.clientSecret)
+
+			if err := cc.Update(); err != nil {
+				t.Fatalf("Update() unexpected error: %v", err)
+			}
+
+			req := got.Load()
+			if req == nil {
+				t.Fatal("the token endpoint received no request")
+			}
+			if req.authorization != tt.wantAuthorization {
+				t.Errorf("Authorization = %q, want %q",
+					req.authorization, tt.wantAuthorization)
+			}
+			if !reflect.DeepEqual(req.form, tt.wantForm) {
+				t.Errorf("form = %v, want %v", req.form, tt.wantForm)
+			}
+			// Credentials MUST NOT travel in the request URI
+			// (RFC 6749 §2.3.1)
+			if req.query != "" {
+				t.Errorf("query = %q, want none", req.query)
+			}
+		})
 	}
 }

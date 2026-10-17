@@ -96,6 +96,18 @@ func TestResponse_Unmarshal(t *testing.T) {
 			want:    oauth2.Response{},
 			wantErr: true,
 		},
+		{
+			// RFC 6749 §5.1 serializes numerical values as JSON numbers,
+			// so a quoted lifetime is a malformed response
+			name: "expires_in as a JSON string is rejected",
+			json: `{
+				"access_token": "secret-token",
+				"token_type": "Bearer",
+				"expires_in": "3600"
+			}`,
+			want:    oauth2.Response{},
+			wantErr: true,
+		},
 	}
 
 	for _, tt := range tests {

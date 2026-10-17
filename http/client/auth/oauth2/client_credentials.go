@@ -51,9 +51,20 @@ var (
 		"the authorization server returned a response without a token")
 )
 
-// ClientCredentialsType defines where client credentials are sent,
-// either in the header or in the body.
+// ClientCredentialsType selects how the client authenticates with the
+// token endpoint. A request carries exactly one method (RFC 6749 §2.3).
 type ClientCredentialsType uint8
+
+const (
+	// ClientInHeader sends the credentials with the HTTP Basic scheme,
+	// which every authorization server supports (RFC 6749 §2.3.1). It
+	// is the zero value, so an unset ClientAuth uses it.
+	ClientInHeader ClientCredentialsType = iota
+	// ClientInBody sends client_id and client_secret as body parameters
+	// instead of the Basic header. RFC 6749 §2.3.1 does not recommend
+	// it and reserves it for servers unable to handle HTTP Basic.
+	ClientInBody
+)
 
 const (
 	// ClientCredentialsName is the identifier for
@@ -63,11 +74,6 @@ const (
 	ClientCredentialsHeaderName = "Authorization"
 	// ClientCredentialsHeaderPrefix is the prefix for the authentication value
 	ClientCredentialsHeaderPrefix = "Bearer "
-
-	// ClientInHeader indicates that client credentials are sent in the header.
-	ClientInHeader ClientCredentialsType = iota
-	// ClientInBody indicates that client credentials are sent in the body.
-	ClientInBody
 )
 
 // expiryMargin is the anticipation window applied to token expiry: a
@@ -215,7 +221,9 @@ func (g *ClientCredentials) newToken() error {
 		data.Set("scope", strings.Join(g.Config.Scopes, " "))
 	}
 
-	// Add auth to body if requested
+	// The body parameters are the only credential carrier in this mode,
+	// the Basic header is then left out by tokenEndpoint
+	// RFC 6749 §2.3.1: https://www.rfc-editor.org/rfc/rfc6749#section-2.3.1
 	if g.ClientAuth == ClientInBody {
 		data.Set("client_id", g.Config.ClientID)
 		data.Set("client_secret", g.Config.ClientSecret.Reveal())
@@ -288,9 +296,17 @@ func (g *ClientCredentials) tokenEndpoint() (*client.Client, error) {
 		return nil, client.ErrClientClosed
 	}
 
-	// RFC 6749 §4.4.1: https://www.rfc-editor.org/rfc/rfc6749#section-4.4.1
-	c.Header.Set("Authorization", "Basic "+auth.BasicUserPass(
-		g.Config.ClientID, g.Config.ClientSecret.Reveal()))
+	// A request carries a single client authentication method, so the
+	// Basic header stays out when the credentials travel in the body
+	// RFC 6749 §2.3: https://www.rfc-editor.org/rfc/rfc6749#section-2.3
+	if g.ClientAuth != ClientInBody {
+		// The identifier and the secret are form-encoded before the
+		// Basic scheme is applied, as Appendix B prescribes
+		// RFC 6749 §2.3.1: https://www.rfc-editor.org/rfc/rfc6749#section-2.3.1
+		c.Header.Set("Authorization", "Basic "+auth.BasicUserPass(
+			url.QueryEscape(g.Config.ClientID),
+			url.QueryEscape(g.Config.ClientSecret.Reveal())))
+	}
 	// RFC 6749 §4.4.2: https://www.rfc-editor.org/rfc/rfc6749#section-4.4.2
 	c.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
