@@ -46,6 +46,9 @@ const (
 // corrupted stream from buffering unbounded data in memory.
 const DefaultMaxLineSize = 16 << 20 // 16 MiB
 
+// lineErrorFormat wraps every input error with its 1-based line number.
+const lineErrorFormat = "jsonl: line %d: %w"
+
 // Errors reported on invalid JSONL input. They are returned wrapped
 // with the offending line number, match them with errors.Is.
 var (
@@ -74,7 +77,7 @@ func Marshal[T any](records []T) ([]byte, error) {
 	enc := json.NewEncoder(&buf)
 	for i := range records {
 		if err := enc.Encode(records[i]); err != nil {
-			return nil, fmt.Errorf("jsonl: line %d: %w", i+1, err)
+			return nil, fmt.Errorf(lineErrorFormat, i+1, err)
 		}
 	}
 
@@ -98,12 +101,12 @@ func Unmarshal[T any](data []byte) ([]T, error) {
 	for line := range bytes.SplitSeq(data, []byte{lineSeparator}) {
 		n++
 		if len(line) == 0 {
-			return nil, fmt.Errorf("jsonl: line %d: %w", n, ErrBlankLine)
+			return nil, fmt.Errorf(lineErrorFormat, n, ErrBlankLine)
 		}
 
 		var rec T
 		if err := json.Unmarshal(line, &rec); err != nil {
-			return nil, fmt.Errorf("jsonl: line %d: %w", n, err)
+			return nil, fmt.Errorf(lineErrorFormat, n, err)
 		}
 		records = append(records, rec)
 	}
@@ -148,19 +151,19 @@ func UnmarshalStreamLimit[T any](r io.Reader, maxLineSize int) ([]T, error) {
 		n++
 		line := scanner.Bytes()
 		if len(line) == 0 {
-			return nil, fmt.Errorf("jsonl: line %d: %w", n, ErrBlankLine)
+			return nil, fmt.Errorf(lineErrorFormat, n, ErrBlankLine)
 		}
 
 		var rec T
 		if err := json.Unmarshal(line, &rec); err != nil {
-			return nil, fmt.Errorf("jsonl: line %d: %w", n, err)
+			return nil, fmt.Errorf(lineErrorFormat, n, err)
 		}
 		records = append(records, rec)
 	}
 
 	if err := scanner.Err(); err != nil {
 		if errors.Is(err, bufio.ErrTooLong) {
-			return nil, fmt.Errorf("jsonl: line %d: %w", n+1, ErrLineTooLong)
+			return nil, fmt.Errorf(lineErrorFormat, n+1, ErrLineTooLong)
 		}
 		return nil, err
 	}
