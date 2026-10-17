@@ -15,6 +15,7 @@ import (
 func main() {
 	// The cancel context used to graceful shutdown on a "critical" error
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 
 	// Create log writer
 	logFile, _ := os.OpenFile("app.log", os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0666)
