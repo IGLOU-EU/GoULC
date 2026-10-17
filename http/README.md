@@ -82,6 +82,11 @@ func (d *Digest) Response(a1, a2 string) (string, error)
 - `ErrUnknownQOP`: the QOP value is not supported
 - `ErrUnknownAlgorithm`: the hash algorithm is not supported
 
+The `DigestAlgo` constants carry the spelling of the RFC 7616 §6.1
+registry (`MD5`, `SHA-256`, `SHA-512-256` and their `-sess` variants).
+A value received from a server is matched without regard to case and
+echoed as supplied, and an empty algorithm means MD5, the §3.3 default.
+
 ### OAuth2 Client Credentials (`http/client/auth/oauth2`)
 
 - `TokenResponse.ExpiresIn` is an `int64` lifetime in seconds, as
@@ -95,6 +100,10 @@ func (d *Digest) Response(a1, a2 string) (string, error)
   `ErrEmptyBody`, and `ErrNoToken` (formerly `Error...` names).
 - The token cache is safe for concurrent use, and tokens are refreshed
   30 seconds before expiry so an aging token is never sent in flight.
+- A token request carries a single client authentication method, as
+  RFC 6749 §2.3 requires. `ClientInHeader` (the zero value) sends the
+  form-encoded identifier and secret with the HTTP Basic scheme, and
+  `ClientInBody` sends them as body parameters without the header.
 
 ## 📝 Examples
 
