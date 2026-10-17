@@ -11,8 +11,8 @@ stages:
 linter:
   stage: linter
   script:
-    - go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest
-    - golangci-lint run --print-issued-lines=false --out-format line-number
+    - go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+    - golangci-lint run --output.text.colors=false --output.text.print-issued-lines=false
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
 
