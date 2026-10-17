@@ -91,7 +91,7 @@ func BenchmarkOldMatchSimple(b *testing.B) {
 	for i, t := range TestSet {
 		b.Run(fmt.Sprint(i), func(b *testing.B) {
 			for i := 0; i < b.N; i++ {
-				Old_MatchSimple(t.pattern, t.input)
+				OldMatchSimple(t.pattern, t.input)
 			}
 		})
 	}
@@ -101,7 +101,7 @@ func BenchmarkOldMatch(b *testing.B) {
 	for i, t := range TestSet {
 		b.Run(fmt.Sprint(i), func(b *testing.B) {
 			for i := 0; i < b.N; i++ {
-				Old_Match(t.pattern, t.input)
+				OldMatch(t.pattern, t.input)
 			}
 		})
 	}

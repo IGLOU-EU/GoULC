@@ -24,7 +24,7 @@ package wildcard_bench
 // MatchSimple - finds whether the text matches/satisfies the pattern string.
 // supports only '*' wildcard in the pattern.
 // considers a file system path as a flat name space.
-func Old_MatchSimple(pattern, name string) bool {
+func OldMatchSimple(pattern, name string) bool {
 	if pattern == "" {
 		return name == pattern
 	}
@@ -32,14 +32,14 @@ func Old_MatchSimple(pattern, name string) bool {
 		return true
 	}
 	// Does only wildcard '*' match.
-	return Old_deepMatchRune([]rune(name), []rune(pattern), true)
+	return oldDeepMatchRune([]rune(name), []rune(pattern), true)
 }
 
 // Match -  finds whether the text matches/satisfies the pattern string.
 // supports  '*' and '?' wildcards in the pattern string.
 // unlike path.Match(), considers a path as a flat name space while matching the pattern.
 // The difference is illustrated in the example here https://play.golang.org/p/Ega9qgD4Qz .
-func Old_Match(pattern, name string) (matched bool) {
+func OldMatch(pattern, name string) (matched bool) {
 	if pattern == "" {
 		return name == pattern
 	}
@@ -47,10 +47,10 @@ func Old_Match(pattern, name string) (matched bool) {
 		return true
 	}
 	// Does extended wildcard '*' and '?' match.
-	return Old_deepMatchRune([]rune(name), []rune(pattern), false)
+	return oldDeepMatchRune([]rune(name), []rune(pattern), false)
 }
 
-func Old_deepMatchRune(str, pattern []rune, simple bool) bool {
+func oldDeepMatchRune(str, pattern []rune, simple bool) bool { //nolint:revive // reference copy of the former algorithm, kept as is for the benchmark
 	for len(pattern) > 0 {
 		switch pattern[0] {
 		default:
@@ -62,8 +62,8 @@ func Old_deepMatchRune(str, pattern []rune, simple bool) bool {
 				return false
 			}
 		case '*':
-			return Old_deepMatchRune(str, pattern[1:], simple) ||
-				(len(str) > 0 && Old_deepMatchRune(str[1:], pattern, simple))
+			return oldDeepMatchRune(str, pattern[1:], simple) ||
+				(len(str) > 0 && oldDeepMatchRune(str[1:], pattern, simple))
 		}
 		str = str[1:]
 		pattern = pattern[1:]
