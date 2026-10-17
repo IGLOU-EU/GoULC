@@ -47,6 +47,23 @@ const (
 	defaultTimeFormat = "[2006-01-02 15:04:05]"
 )
 
+const (
+	// decimalBase is the radix handed to strconv when a number is
+	// written into a log line.
+	decimalBase = 10
+
+	// float64BitSize makes strconv round floats as float64, the
+	// precision slog.Value carries.
+	float64BitSize = 64
+
+	// minPrintableASCII is the space byte. Everything below it is a
+	// C0 control byte and must be escaped.
+	minPrintableASCII = 0x20
+
+	// asciiDEL is the only control byte above the printable range.
+	asciiDEL = 0x7f
+)
+
 // bufPool is a pool of reusable bytes.Buffer to avoid allocating a new
 // buffer for every log line. Buffers exceeding maxBufferSize are not
 // returned to the pool.
@@ -54,6 +71,17 @@ var bufPool = sync.Pool{
 	New: func() any {
 		return bytes.NewBuffer(make([]byte, 0, bufferSize))
 	},
+}
+
+// bufferFrom takes a buffer out of p. A pooled item of another type
+// is replaced by a fresh buffer rather than letting the assertion
+// panic in the logging path.
+func bufferFrom(p *sync.Pool) *bytes.Buffer {
+	if buf, ok := p.Get().(*bytes.Buffer); ok {
+		return buf
+	}
+
+	return &bytes.Buffer{}
 }
 
 // Handler implements slog.Handler interface with additional features:
@@ -147,7 +175,7 @@ func (h *Handler) WithAttrs(attrs []slog.Attr) slog.Handler {
 
 	newHandler := h.clone()
 
-	buf := bufPool.Get().(*bytes.Buffer)
+	buf := bufferFrom(&bufPool)
 	for _, attr := range attrs {
 		h.walkAttr(h.groups, h.prefix, attr, func(prefix string, a slog.Attr) {
 			buf.Reset()
@@ -213,7 +241,7 @@ func (h *Handler) Handle(_ context.Context, r slog.Record) error {
 	}
 
 	// Get a buffer from the pool
-	buf := bufPool.Get().(*bytes.Buffer)
+	buf := bufferFrom(&bufPool)
 	buf.Reset()
 
 	// Add syslog prefix
@@ -384,7 +412,7 @@ func (h *Handler) writeSource(b *bytes.Buffer, pc uintptr) {
 	h.colorStart(b, colorBrightGrey)
 	b.WriteString(s.File)
 	b.WriteByte(':')
-	b.Write(strconv.AppendInt(b.AvailableBuffer(), int64(s.Line), 10))
+	b.Write(strconv.AppendInt(b.AvailableBuffer(), int64(s.Line), decimalBase))
 	b.WriteString(": ")
 	h.colorEnd(b)
 }
@@ -414,12 +442,13 @@ func appendValue(b *bytes.Buffer, v slog.Value) {
 	case slog.KindString:
 		appendEscaped(b, v.String())
 	case slog.KindInt64:
-		b.Write(strconv.AppendInt(b.AvailableBuffer(), v.Int64(), 10))
+		b.Write(strconv.AppendInt(b.AvailableBuffer(), v.Int64(), decimalBase))
 	case slog.KindUint64:
-		b.Write(strconv.AppendUint(b.AvailableBuffer(), v.Uint64(), 10))
+		b.Write(strconv.AppendUint(
+			b.AvailableBuffer(), v.Uint64(), decimalBase))
 	case slog.KindFloat64:
 		b.Write(strconv.AppendFloat(
-			b.AvailableBuffer(), v.Float64(), 'g', -1, 64))
+			b.AvailableBuffer(), v.Float64(), 'g', -1, float64BitSize))
 	case slog.KindBool:
 		b.Write(strconv.AppendBool(b.AvailableBuffer(), v.Bool()))
 	case slog.KindDuration:
@@ -460,7 +489,7 @@ func appendEscaped(b *bytes.Buffer, s string) {
 // is safe.
 func needsEscape(s string) bool {
 	for i := 0; i < len(s); i++ {
-		if s[i] < 0x20 || s[i] == 0x7f {
+		if s[i] < minPrintableASCII || s[i] == asciiDEL {
 			return true
 		}
 	}

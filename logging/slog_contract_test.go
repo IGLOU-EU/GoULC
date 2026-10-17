@@ -189,7 +189,7 @@ type testSecret struct {
 	raw string
 }
 
-func (s testSecret) LogValue() slog.Value { return slog.StringValue("***") }
+func (testSecret) LogValue() slog.Value { return slog.StringValue("***") }
 
 func TestHandler_LogValuerResolve(t *testing.T) {
 	tests := []struct {

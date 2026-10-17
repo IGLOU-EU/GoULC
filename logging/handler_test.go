@@ -116,17 +116,19 @@ func TestHandler_ConcurrentWritesNoBufferPollution(t *testing.T) {
 			// Check for cross-contamination: the message portion must not
 			// contain fragments from another goroutine's identifier
 			parts := strings.SplitN(msg, " ", 2)
-			if len(parts) == 2 {
-				goroutineID := parts[0] // e.g. "goroutine-42"
-				// Verify no other goroutine-N pattern appears in the line
-				// beyond the expected one
-				otherGoroutineRe := regexp.MustCompile(`goroutine-\d+`)
-				allMatches := otherGoroutineRe.FindAllString(line, -1)
-				for _, m := range allMatches {
-					if m != goroutineID {
-						t.Errorf("line %d has cross-contamination: expected only %s but found %s in: %q",
-							lineNum+1, goroutineID, m, line)
-					}
+			if len(parts) != 2 {
+				continue
+			}
+
+			goroutineID := parts[0] // e.g. "goroutine-42"
+			// Verify no other goroutine-N pattern appears in the line
+			// beyond the expected one
+			otherGoroutineRe := regexp.MustCompile(`goroutine-\d+`)
+			allMatches := otherGoroutineRe.FindAllString(line, -1)
+			for _, m := range allMatches {
+				if m != goroutineID {
+					t.Errorf("line %d has cross-contamination: expected only %s but found %s in: %q",
+						lineNum+1, goroutineID, m, line)
 				}
 			}
 		}
@@ -649,4 +651,38 @@ func (w *lockedWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.buf.Write(p)
+}
+
+func TestBufferFrom(t *testing.T) {
+	pooled := &bytes.Buffer{}
+
+	tests := []struct {
+		name       string
+		giveNew    func() any
+		wantPooled bool
+	}{
+		{
+			name:       "buffer",
+			giveNew:    func() any { return pooled },
+			wantPooled: true,
+		},
+		{
+			name:       "foreign_item",
+			giveNew:    func() any { return "not a buffer" },
+			wantPooled: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := bufferFrom(&sync.Pool{New: tt.giveNew})
+			if got == nil {
+				t.Fatal("bufferFrom returned nil")
+			}
+			if (got == pooled) != tt.wantPooled {
+				t.Errorf("bufferFrom returned the pooled buffer = %v, want %v",
+					got == pooled, tt.wantPooled)
+			}
+		})
+	}
 }
