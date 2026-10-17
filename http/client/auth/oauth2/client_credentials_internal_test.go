@@ -66,7 +66,7 @@ func TestClientCredentials_UpdateExpiryMargin(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var hits atomic.Int32
 			server := httptest.NewTLSServer(http.HandlerFunc(
-				func(w http.ResponseWriter, r *http.Request) {
+				func(w http.ResponseWriter, _ *http.Request) {
 					hits.Add(1)
 					w.WriteHeader(http.StatusOK)
 					_, _ = w.Write([]byte(`{
