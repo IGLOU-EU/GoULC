@@ -48,6 +48,15 @@ import (
 const LoopRateDuration = 100 * time.Millisecond
 
 const (
+	// decimalBase is the radix handed to strconv when a number is
+	// written into an error message
+	decimalBase = 10
+	// defaultIdleConnTimeout bounds idle keep-alive connections, since
+	// a zero value transport never evicts them
+	defaultIdleConnTimeout = 90 * time.Second
+)
+
+const (
 	// DefaultTimeout is the request timeout applied when Options.Timeout
 	// is left at its zero value.
 	DefaultTimeout time.Duration = 35 * time.Second
@@ -211,7 +220,7 @@ func New(
 		if opt.MaxBodySize < 0 && opt.MaxBodySize != NoBodyLimit {
 			return Client{}, errors.Join(ErrInvalidBodyLimit,
 				errors.New("body size limit must be >= 0 or NoBodyLimit, got "+
-					strconv.FormatInt(opt.MaxBodySize, 10)))
+					strconv.FormatInt(opt.MaxBodySize, decimalBase)))
 		}
 	} else {
 		opt = &OptDefault
@@ -254,8 +263,7 @@ func New(
 				ServerName:         baseURL.Hostname(),
 				NextProtos:         []string{"http/1.1"},
 			},
-			// A zero value transport never evicts idle connections
-			IdleConnTimeout: 90 * time.Second,
+			IdleConnTimeout: defaultIdleConnTimeout,
 		}
 	}
 
@@ -323,7 +331,7 @@ func normalizeBodySize(size int64) int64 {
 // child := parent.NewChild("/v1/users")
 // // child URL will be https://api.example.com/v1/users
 func (c *Client) NewChild(childPath string) *Client {
-	child := c.newChild()
+	child := c.buildChild()
 	if child == nil {
 		return nil
 	}
@@ -362,7 +370,7 @@ func (c *Client) NewChild(childPath string) *Client {
 //
 // child := parent.NewChildSegments("projects", projectID, "tasks", taskID)
 func (c *Client) NewChildSegments(segments ...string) *Client {
-	child := c.newChild()
+	child := c.buildChild()
 	if child == nil {
 		return nil
 	}
@@ -411,7 +419,7 @@ func escapeSegment(segment string) string {
 // Client is closed, Clone returns nil. The new Client’s context is derived
 // from the original’s context, and authentication is cloned if it exists.
 func (c *Client) Clone() *Client {
-	clone := c.newChild()
+	clone := c.buildChild()
 	if clone == nil || !c.registerChild(clone) {
 		return nil
 	}
@@ -419,12 +427,12 @@ func (c *Client) Clone() *Client {
 	return clone
 }
 
-// newChild builds an unregistered long-lived child. Unlike request
+// buildChild builds an unregistered long-lived child. Unlike request
 // snapshots it deep-clones the authenticator so both lineages evolve
 // independently. The caller must publish it with registerChild once the
 // child is fully built, and only then: a concurrent Close cascade must
 // never reach a child still under construction.
-func (c *Client) newChild() *Client {
+func (c *Client) buildChild() *Client {
 	child := c.snapshot()
 	if child == nil {
 		return nil
@@ -965,7 +973,8 @@ func (c *Client) readBody(
 	if limit := c.Options.MaxBodySize; limit > 0 &&
 		int64(len(resp.Body)) > limit {
 		return errors.Join(ErrBodyTooLarge,
-			errors.New("limit is "+strconv.FormatInt(limit, 10)+" bytes"))
+			errors.New("limit is "+
+				strconv.FormatInt(limit, decimalBase)+" bytes"))
 	}
 
 	// Unmarshal response body if an unmarshaler is provided

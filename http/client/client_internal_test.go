@@ -115,9 +115,9 @@ func TestRegisterChild_ClosedParent(t *testing.T) {
 		t.Fatalf("New() error = %v", err)
 	}
 
-	child := c.newChild()
+	child := c.buildChild()
 	if child == nil {
-		t.Fatal("newChild() = nil, want a child")
+		t.Fatal("buildChild() = nil, want a child")
 	}
 
 	if err := c.Close(); err != nil {
