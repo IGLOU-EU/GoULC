@@ -34,10 +34,14 @@ import (
 	"gitlab.com/iglou.eu/goulc/hided"
 )
 
-// DigestAlgo represents the supported hash algorithms for HTTP
-// Digest Authentication. It includes standard algorithms from RFC7616
-// and adds SHA512 for future compatibility. See RFC7616 Section 6.1
-// at https://datatracker.ietf.org/doc/html/rfc7616#section-6.1
+// DigestAlgo is a hash algorithm name for HTTP Digest Authentication.
+// The constants carry the spelling of the "Hash Algorithms for HTTP
+// Digest Authentication" IANA registry, RFC7616 section 6.1, with the
+// "-sess" suffix of section 3.3 for the session variants. A value
+// received from a server is matched without regard to case, and sent
+// back exactly as received because section 3.4 requires the client to
+// echo the algorithm the challenge supplied. See
+// https://datatracker.ietf.org/doc/html/rfc7616#section-6.1
 type DigestAlgo string
 
 const (
@@ -57,20 +61,53 @@ const (
 	// DigestQOPAuthInt Authentication with integrity protection
 	DigestQOPAuthInt = "auth-int"
 
-	// Standard hash algorithms
+	// Hash algorithms registered by RFC7616 section 6.1
 
-	DigestMD5       DigestAlgo = "md5"
-	DigestSHA256    DigestAlgo = "sha-256"
-	DigestSHA512    DigestAlgo = "sha-512" // Future-proof addition
-	DigestSHA512256 DigestAlgo = "sha-512-256"
+	DigestMD5       DigestAlgo = "MD5"
+	DigestSHA256    DigestAlgo = "SHA-256"
+	DigestSHA512256 DigestAlgo = "SHA-512-256"
 
-	// Session variants of hash algorithms
+	// Session variants of the registered algorithms
 
-	DigestMD5SESS       DigestAlgo = "md5-sess"
-	DigestSHA256SESS    DigestAlgo = "sha-256-sess"
-	DigestSHA512SESS    DigestAlgo = "sha-512-sess"
-	DigestSHA512256SESS DigestAlgo = "sha-512-256-sess"
+	DigestMD5SESS       DigestAlgo = "MD5-sess"
+	DigestSHA256SESS    DigestAlgo = "SHA-256-sess"
+	DigestSHA512256SESS DigestAlgo = "SHA-512-256-sess"
 )
+
+// digestAlgos lists every algorithm this package implements, so one
+// lookup serves both the case-insensitive match and the canonical name.
+var digestAlgos = []DigestAlgo{
+	DigestMD5, DigestSHA256, DigestSHA512256,
+	DigestMD5SESS, DigestSHA256SESS, DigestSHA512256SESS,
+}
+
+// canonical returns the registry spelling of the algorithm, MD5 when
+// none is given, or an empty value when it is not implemented. RFC7616
+// never declares the parameter case sensitive and servers in the wild
+// send it in either case, so the match ignores case.
+func (a DigestAlgo) canonical() DigestAlgo {
+	// RFC7616 section 3.3 reads a missing algorithm as MD5
+	if a == "" {
+		return DigestMD5
+	}
+
+	for _, known := range digestAlgos {
+		if strings.EqualFold(string(a), string(known)) {
+			return known
+		}
+	}
+
+	return ""
+}
+
+// isSession reports whether the algorithm asks for the session variant
+// of A1, under the same case rule as canonical.
+func (a DigestAlgo) isSession() bool {
+	const suffix = "-sess"
+
+	return len(a) >= len(suffix) &&
+		strings.EqualFold(string(a[len(a)-len(suffix):]), suffix)
+}
 
 // Verify Digest implements Authenticator interface
 var _ Authenticator = (*Digest)(nil)
@@ -93,7 +130,10 @@ type Digest struct {
 // authentication as defined in RFC7616 Section 3.4
 // at https://datatracker.ietf.org/doc/html/rfc7616#section-3.4
 type DigestParameters struct {
-	// Algorithm specifies the hash algorithm to use
+	// Algorithm is the hash algorithm, as supplied by the server
+	// challenge or picked from the DigestAlgo constants. Empty means
+	// MD5, the RFC7616 section 3.3 default, and the header then
+	// carries no algorithm parameter
 	Algorithm DigestAlgo
 
 	// Realm indicates the protection space
@@ -380,7 +420,7 @@ func (d *Digest) A1() (string, error) {
 		d.Password.Reveal(),
 	}, DigestSeparator)
 
-	if !strings.HasSuffix(string(d.Parameters.Algorithm), "-sess") {
+	if !d.Parameters.Algorithm.isSession() {
 		return a1, nil
 	}
 
@@ -479,24 +519,24 @@ func (d *DigestParameters) validate() error {
 }
 
 // Hash computes the digest hash value using the specified algorithm.
-// It supports multiple hash algorithms as defined in RFC7616 and RFC2617:
-// - MD5 (RFC2069 and RFC2617)
-// - SHA-256 (RFC7616)
-// - SHA-512-256 (RFC7616)
-// - SHA-512 (future-proof extension)
+// It supports the algorithms of the RFC7616 section 6.1 registry and
+// their session variants, matched without regard to case:
+// - MD5 (kept by RFC7616 for backward compatibility with RFC2617)
+// - SHA-256
+// - SHA-512-256
+//
+// An empty algorithm falls back to MD5, as RFC7616 section 3.3 does
+// when the parameter is not present.
 //
 // Returns the hexadecimal string representation of the hash, or
 // ErrUnknownAlgorithm if the algorithm is not supported.
 func (d *DigestParameters) Hash(s []byte) (string, error) {
-	switch d.Algorithm {
+	switch d.Algorithm.canonical() {
 	case DigestSHA256, DigestSHA256SESS:
 		sum := sha256.Sum256(s)
 		return hex.EncodeToString(sum[:]), nil
 	case DigestSHA512256, DigestSHA512256SESS:
 		sum := sha512.Sum512_256(s)
-		return hex.EncodeToString(sum[:]), nil
-	case DigestSHA512, DigestSHA512SESS:
-		sum := sha512.Sum512(s)
 		return hex.EncodeToString(sum[:]), nil
 	case DigestMD5, DigestMD5SESS:
 		sum := md5.Sum(s)

@@ -89,6 +89,33 @@ func TestNewDigest(t *testing.T) {
 			wantErr: nil,
 		},
 		{
+			// Some servers spell the algorithm in lower case and the value
+			// must be kept as received, so no normalization happens here
+			name:     "Algorithm spelled in lower case",
+			username: "Mufasa",
+			password: hided.NewString("Circle of Life"),
+			parameters: auth.DigestParameters{
+				Algorithm: "md5",
+				Realm:     "testrealm@host.com",
+				URI:       "/dir/index.html",
+				Nonce:     "dcd98b7102dd2f0e8b11d0f600bfb0c093",
+			},
+			wantErr: nil,
+		},
+		{
+			// RFC 7616 section 3.3 reads a missing algorithm as MD5, so
+			// construction must accept an empty value
+			name:     "Empty algorithm defaults to MD5",
+			username: "Mufasa",
+			password: hided.NewString("Circle of Life"),
+			parameters: auth.DigestParameters{
+				Realm: "testrealm@host.com",
+				URI:   "/dir/index.html",
+				Nonce: "dcd98b7102dd2f0e8b11d0f600bfb0c093",
+			},
+			wantErr: nil,
+		},
+		{
 			name:     "Empty username",
 			username: "",
 			password: hided.NewString("Circle of Life"),
@@ -243,6 +270,32 @@ func TestDigest_Clone(t *testing.T) {
 	}
 }
 
+// RFC 7616 section 6.1 registers the algorithm names in upper case and
+// section 3.3 writes the session suffix in lower case. A caller picking
+// a constant must get that exact wire spelling.
+func TestDigestAlgo_RegistrySpelling(t *testing.T) {
+	tests := []struct {
+		name string
+		give auth.DigestAlgo
+		want string
+	}{
+		{"MD5", auth.DigestMD5, "MD5"},
+		{"SHA-256", auth.DigestSHA256, "SHA-256"},
+		{"SHA-512-256", auth.DigestSHA512256, "SHA-512-256"},
+		{"MD5-sess", auth.DigestMD5SESS, "MD5-sess"},
+		{"SHA-256-sess", auth.DigestSHA256SESS, "SHA-256-sess"},
+		{"SHA-512-256-sess", auth.DigestSHA512256SESS, "SHA-512-256-sess"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if string(tt.give) != tt.want {
+				t.Errorf("DigestAlgo = %q, want %q", tt.give, tt.want)
+			}
+		})
+	}
+}
+
 func TestDigestParameters_Hash(t *testing.T) {
 	testData := []byte("test data")
 	tests := []struct {
@@ -272,16 +325,6 @@ func TestDigestParameters_Hash(t *testing.T) {
 			want:      "916f0027a575074ce72a331777c3478d6513f786a591bd892da1a577bf2335f9",
 		},
 		{
-			name:      "SHA-512",
-			algorithm: auth.DigestSHA512,
-			want:      "0e1e21ecf105ec853d24d728867ad70613c21663a4693074b2a3619c1bd39d66b588c33723bb466c72424e80e3ca63c249078ab347bab9428500e7ee43059d0d",
-		},
-		{
-			name:      "SHA-512-SESS",
-			algorithm: auth.DigestSHA512SESS,
-			want:      "0e1e21ecf105ec853d24d728867ad70613c21663a4693074b2a3619c1bd39d66b588c33723bb466c72424e80e3ca63c249078ab347bab9428500e7ee43059d0d",
-		},
-		{
 			name:      "SHA-512-256",
 			algorithm: auth.DigestSHA512256,
 			want:      "9fe875600168548c1954aed4f03974ce06b3e17f03a70980190da2d7ef937a43",
@@ -292,16 +335,43 @@ func TestDigestParameters_Hash(t *testing.T) {
 			want:      "9fe875600168548c1954aed4f03974ce06b3e17f03a70980190da2d7ef937a43",
 		},
 		{
+			name:      "Lower case as some servers send it",
+			algorithm: "sha-256",
+			want:      "916f0027a575074ce72a331777c3478d6513f786a591bd892da1a577bf2335f9",
+		},
+		{
+			name:      "Upper case session suffix",
+			algorithm: "SHA-512-256-SESS",
+			want:      "9fe875600168548c1954aed4f03974ce06b3e17f03a70980190da2d7ef937a43",
+		},
+		{
+			name:      "Lower case MD5",
+			algorithm: "md5",
+			want:      "eb733a00c0c9d336e65691a37ab54293",
+		},
+		{
+			name:      "SHA-512 is not in the RFC 7616 registry",
+			algorithm: "SHA-512",
+			want:      "",
+			wantErr:   auth.ErrUnknownAlgorithm,
+		},
+		{
+			name:      "Suffix alone is not an algorithm",
+			algorithm: "-sess",
+			want:      "",
+			wantErr:   auth.ErrUnknownAlgorithm,
+		},
+		{
 			name:      "Unknown algorithm",
 			algorithm: "invalid",
 			want:      "",
 			wantErr:   auth.ErrUnknownAlgorithm,
 		},
 		{
-			name:      "Empty algorithm",
+			// RFC 7616 section 3.3 reads a missing algorithm as MD5
+			name:      "Empty algorithm defaults to MD5",
 			algorithm: "",
-			want:      "",
-			wantErr:   auth.ErrUnknownAlgorithm,
+			want:      "eb733a00c0c9d336e65691a37ab54293",
 		},
 	}
 
@@ -346,6 +416,30 @@ func TestDigest_A1(t *testing.T) {
 			// md5("Mufasa:testrealm@host.com:Circle of Life") joined with
 			// the nonce and cnonce values.
 			want: "7650d211d93fae2c3f56cdb1f1af23b2:nonce:cnonce",
+		},
+		{
+			// The suffix check must follow the same case rule as the hash
+			// lookup, or an upper case suffix would silently yield a
+			// non-session A1 and a wrong response
+			name: "Session A1 with upper case suffix",
+			digest: &auth.Digest{
+				Username: "Mufasa",
+				Password: hided.NewString("Circle of Life"),
+				Parameters: auth.DigestParameters{
+					Algorithm: "MD5-SESS",
+					Realm:     "testrealm@host.com",
+					Nonce:     "nonce",
+					CNonce:    "cnonce",
+				},
+			},
+			want: "7650d211d93fae2c3f56cdb1f1af23b2:nonce:cnonce",
+		},
+		{
+			// The RFC 7616 section 3.3 default is plain MD5, so an empty
+			// algorithm must not take the session path
+			name:   "Empty algorithm defaults to non-session A1",
+			digest: rfcDigest(""),
+			want:   rfcUser + ":" + rfcRealm + ":" + rfcPass,
 		},
 		{
 			name: "Session A1 with unknown algorithm",
@@ -545,8 +639,27 @@ func TestDigest_Header(t *testing.T) {
 			wantUsername: `username="` + rfcUser + `"`,
 		},
 		{
+			// An empty algorithm is the "not present" case of RFC 7616
+			// section 3.3: the response is computed with MD5 and the
+			// header carries no algorithm parameter
+			name:         "Empty algorithm defaults to MD5 and stays absent",
+			digest:       rfcDigest(""),
+			method:       http.MethodGet,
+			wantResponse: `response="` + rfcMD5Response + `"`,
+			wantUsername: `username="` + rfcUser + `"`,
+		},
+		{
 			name:         "RFC 7616 3.9.1 with SHA-256",
 			digest:       rfcDigest(auth.DigestSHA256),
+			method:       http.MethodGet,
+			wantResponse: `response="` + rfcSHA256Response + `"`,
+			wantUsername: `username="` + rfcUser + `"`,
+		},
+		{
+			// RFC 7616 section 3.4 wants the algorithm sent back as the
+			// server supplied it, whatever case it used
+			name:         "Algorithm echoed as the server spelled it",
+			digest:       rfcDigest("sha-256"),
 			method:       http.MethodGet,
 			wantResponse: `response="` + rfcSHA256Response + `"`,
 			wantUsername: `username="` + rfcUser + `"`,
@@ -619,6 +732,15 @@ func TestDigest_Header(t *testing.T) {
 			}
 			if !strings.Contains(headerValue, `realm="`+p.Realm+`"`) {
 				t.Errorf("Header() value missing Realm field")
+			}
+			// RFC 7616 section 3.4 forbids the quoted form for algorithm
+			if p.Algorithm != "" && !strings.Contains(headerValue, `algorithm=`+string(p.Algorithm)+`,`) {
+				t.Errorf("Header() value = %v, want algorithm=%v as an unquoted token",
+					headerValue, p.Algorithm)
+			}
+			if p.Algorithm == "" && strings.Contains(headerValue, `algorithm=`) {
+				t.Errorf("Header() value = %v, must not carry an algorithm field without one",
+					headerValue)
 			}
 			if !strings.Contains(headerValue, `nonce="`+p.Nonce+`"`) {
 				t.Errorf("Header() value missing Nonce field")
