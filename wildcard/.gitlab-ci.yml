@@ -4,10 +4,11 @@
 # The benchmark job cd's into wildcard/ before running anything, because
 # tools/benchmark.sh uses paths relative to the package directory.
 #
-# Required CI/CD variable (Settings > CI/CD > Variables, "masked" + "protected"):
-#   GOULC_BOT_TOKEN — project access token with `write_repository` scope, used
-#   to push the refreshed benchmark assets back to the default branch. Bot
-#   commits include "[skip ci]" to avoid pipeline loops.
+# The refreshed benchmark assets are pushed back with the job token, so no
+# secret has to be created or renewed. This requires the project setting
+# Settings > CI/CD > Job token permissions > "Allow Git push requests to the
+# repository". A push made with the job token triggers no pipeline, and the
+# "[skip ci]" marker of the bot commit stays as a second guard against loops.
 #
 # The `wildcard:benchmark` stage is declared in the root .gitlab-ci.yml so the
 # pipeline order stays explicit there.
@@ -24,7 +25,7 @@
     - apt-get install -y --no-install-recommends git gnuplot fonts-dejavu-core
     - git config --global user.email "ci-bot@iglou.eu"
     - git config --global user.name  "GoULC CI Bot"
-    - git remote set-url origin "https://oauth2:${GOULC_BOT_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
+    - git remote set-url origin "https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
     - git fetch origin "$CI_COMMIT_BRANCH"
     - git checkout "$CI_COMMIT_BRANCH"
   rules:
